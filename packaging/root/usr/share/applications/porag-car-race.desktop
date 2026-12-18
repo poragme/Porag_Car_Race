@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Porag Car Race
+Comment=Funny 3D car racing game - 8 cars, bananas, chickens, nitro
+Exec=porag-car-race
+Icon=porag-car-race
+Terminal=false
+Categories=Game;RacingGame;

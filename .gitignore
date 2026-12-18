@@ -1,0 +1,4 @@
+porag-car-race
+*.deb
+packaging/root/usr/bin/porag-car-race
+packaging/root/usr/share/porag-car-race/audio/

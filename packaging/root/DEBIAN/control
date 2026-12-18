@@ -1,0 +1,15 @@
+Package: porag-car-race
+Version: 1.0.0
+Section: games
+Priority: optional
+Architecture: amd64
+Depends: libsdl2-2.0-0, libgl1, libc6, libstdc++6
+Maintainer: Porag Apps <poragfuad@gmail.com>
+Description: Porag Car Race - funny 3D car racing game
+ A funny 3D car racing game written in C++ (SDL2 + OpenGL).
+ Race 7 AI rivals over 3 laps on 2 tracks with curves and hills,
+ nitro boost, drifting, banana peels, oil slicks, chickens on the
+ road, funny English commentary, engine sound and crowd cheers.
+ Easy/Normal/Hard difficulty, minimap, speedometer, lap times.
+ Runs on weak hardware with integrated graphics.
+ Single player vs AI; no online multiplayer in this version.
