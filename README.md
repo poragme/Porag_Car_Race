@@ -2,7 +2,9 @@
 
 A funny 3D car racing game for Linux, written in C++ (SDL2 + OpenGL).
 Race 7 AI rivals (Turbo Tuktu, Banana Bablu, Captain Kola and friends)
-over 3 laps on 2 tracks with curves and hills. Dodge banana peels, oil
+over 3 laps on 3 tracks with curves and hills, including the wet
+Mountain Coast road with a blue hypercar, cliff, guardrails and street lamps.
+Dodge banana peels, oil
 slicks and chickens, use nitro, drift around corners, and listen to the
 funny English commentary. Stylised low-poly 3D that runs smoothly on
 weak PCs with integrated graphics. Single player vs AI; no online
@@ -10,7 +12,7 @@ multiplayer in this version.
 
 ## Install (.deb)
 
-    sudo apt install ./porag-car-race_1.0.0_amd64.deb
+    sudo apt install ./porag-car-race_1.2.0_amd64.deb
     porag-car-race
 
 Or open "Porag Car Race" from your app menu.
