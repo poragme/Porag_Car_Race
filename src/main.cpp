@@ -1,4 +1,4 @@
-// Porag Car Race 1.2.0 - funny 3D car racing game in C++ (SDL2 + OpenGL)
+// Porag Car Race 1.3.0 - funny 3D car racing game in C++ (SDL2 + OpenGL)
 // Premium-look upgrade: detailed lofted sports cars, procedural textures,
 // sky/fog/sun, smoke + skid marks, modern HUD. Runs on weak PCs / iGPU.
 #include <SDL2/SDL.h>
@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <limits.h>
 #include <ctime>
+#include <sys/stat.h>
 
 static const float PI=3.14159265f;
 static float clampf(float v,float a,float b){return v<a?a:(v>b?b:v);}
@@ -389,9 +390,35 @@ static void discX(float x,float y,float z,float rad,Col c,int n=20,float a=1){
 struct Sample{float x,y,z,tx,tz,nx,nz,cum,curve;};
 static std::vector<Sample> g_track;
 static float g_trackLen=1;
-static const float ROAD_HALF=7.0f;
-static int g_trackId=2; // Mountain Coast is the v1.2.0 showcase/default
+static float ROAD_HALF=7.0f; // wider on the Simple straight highway
+static int g_trackId=2; // Mountain Coast is the Hard-mode default
+static int g_mode=0; // 0 = HARD (winding tracks, like before), 1 = SIMPLE (soja rasta / straight road)
+static const char* modeName(){return g_mode==1?"SIMPLE":"HARD";}
+static const char* trackName(int id){return id==0?"PORAG PARK":id==1?"BANANA BAY":id==2?"MOUNTAIN COAST":"STRAIGHT HIGHWAY";}
+static std::string configPath(){
+  const char* home=getenv("HOME"); if(!home)return "";
+  return std::string(home)+"/.config/porag-car-race/mode.txt";
+}
+static void saveMode(){
+  std::string path=configPath(); if(path.empty())return;
+  const char* home=getenv("HOME");
+  mkdir((std::string(home)+"/.config").c_str(),0755);
+  mkdir((std::string(home)+"/.config/porag-car-race").c_str(),0755);
+  FILE* f=fopen(path.c_str(),"w"); if(f){fprintf(f,"%d %d %d\n",g_mode,g_trackId,0);fclose(f);}
+}
+static void loadMode(){
+  std::string path=configPath(); if(path.empty())return;
+  FILE* f=fopen(path.c_str(),"r"); if(!f)return;
+  int m=0,t=2,d=0;
+  if(fscanf(f,"%d %d %d",&m,&t,&d)>=1){
+    g_mode=(m==1)?1:0;
+    if(g_mode==1)g_trackId=3;
+    else g_trackId=(t>=0&&t<=2)?t:2;
+  }
+  fclose(f);
+}
 static void buildTrack(int id){
+  ROAD_HALF=(id==3)?10.5f:7.0f;
   struct CP{float x,z,y;};
   std::vector<CP> cp;
   if(id==0){
@@ -400,6 +427,12 @@ static void buildTrack(int id){
   }else if(id==1){
     cp={{0,-160,0},{85,-150,2},{150,-95,6},{120,-25,9},{155,45,6},{105,105,3},{35,150,0},
         {-40,140,2},{-105,110,5},{-85,45,8},{-140,-10,5},{-150,-85,2},{-85,-140,0}};
+  }else if(id==3){
+    // Straight Highway (SIMPLE / soja rasta): big simple loop, very long straights,
+    // only two gentle wide end curves, flat and wide - beginner friendly.
+    cp={{-60,-300,0},{-60,-180,0},{-60,-60,0},{-60,60,0},{-60,180,0},{-60,300,0},
+        {-30,360,0},{30,360,0},{60,300,0},{60,180,0},{60,60,0},{60,-60,0},
+        {60,-180,0},{60,-300,0},{30,-360,0},{-30,-360,0}};
   }else{
     // Mountain Coast: long winding climb, cliff on the right (+normal), sea/valley left
     cp={{0,-190,0},{55,-178,3},{105,-140,8},{92,-82,14},{128,-28,19},{104,34,24},{138,92,20},
@@ -506,12 +539,18 @@ static void resetRace(){
     g_cars.push_back(c);
   }
   int m=g_track.size();
-  for(int i=0;i<14;i++){Item it;it.idx=(int)((i+0.5f)*m/14)+(i%3)*7;it.lat=(i%2?-3.4f:3.4f);it.type=i%2;g_items.push_back(it);}
-  for(int i=0;i<5;i++){Chicken ch;ch.idx=(int)((i+0.35f)*m/5);ch.phase=i*1.7f;g_chickens.push_back(ch);}
+  if(g_mode==1){
+    // SIMPLE: almost no hazards - just 3 banana peels far apart, 2 funny chickens
+    for(int i=0;i<3;i++){Item it;it.idx=(int)((i+0.5f)*m/3);it.lat=(i%2?-4.5f:4.5f);it.type=0;g_items.push_back(it);}
+    for(int i=0;i<2;i++){Chicken ch;ch.idx=(int)((i+0.4f)*m/2);ch.phase=i*1.7f;g_chickens.push_back(ch);}
+  }else{
+    for(int i=0;i<14;i++){Item it;it.idx=(int)((i+0.5f)*m/14)+(i%3)*7;it.lat=(i%2?-3.4f:3.4f);it.type=i%2;g_items.push_back(it);}
+    for(int i=0;i<5;i++){Chicken ch;ch.idx=(int)((i+0.35f)*m/5);ch.phase=i*1.7f;g_chickens.push_back(ch);}
+  }
   g_raceTime=0;g_countT=3.6f;g_state=COUNTDOWN;g_prevPlayerPos=8;g_finalLapSaid=false;
   g_engineGain=0;
 }
-static float diffAiTop(){return g_diff==0?30.0f:(g_diff==1?34.0f:37.5f);}
+static float diffAiTop(){float base=g_diff==0?30.0f:(g_diff==1?34.0f:37.5f);return g_mode==1?base*0.78f:base;}
 static void updateProgress(Car&c){
   c.idx=nearestIdx(c.x,c.z,c.idx);
   float cum=g_track[c.idx].cum;
@@ -1507,7 +1546,7 @@ static void drawHUD(){
   Car&p=g_cars[0];
   char buf[160];
   // position + lap, top-left glass panel
-  roundedPanel(18,16,262,112,16,0.04f,0.06f,0.09f,0.55f);
+  roundedPanel(18,16,262,142,16,0.04f,0.06f,0.09f,0.55f);
   snprintf(buf,sizeof buf,"%d",p.position);
   drawTextShadow(36,26,64,buf,1,0.88f,0.25f);
   float pw=textW(buf,64);
@@ -1515,6 +1554,8 @@ static void drawHUD(){
   drawTextShadow(150,34,24,"/ 8",0.85f,0.9f,0.95f);
   snprintf(buf,sizeof buf,"LAP %d / %d",(int)clampf(p.lap,1,TOTAL_LAPS),TOTAL_LAPS);
   drawTextShadow(38,92,26,buf,1,1,1);
+  snprintf(buf,sizeof buf,"MODE: %s",modeName());
+  drawTextShadow(38,120,20,buf,0.55f,1,0.75f);
   // lap progress dots
   for(int i=0;i<TOTAL_LAPS;i++){
     float cx=196+i*26,cy=104;
@@ -1684,22 +1725,25 @@ static void drawMenuOrFinish(){
     drawTextCShadow(W/2,26,86,"PORAG CAR RACE",1,0.88f,0.24f);
     drawTextCShadow(W/2,124,27,"FUNNY 3D RACING  -  8 CARS  -  BANANAS  -  CHICKENS  -  NITRO!",1,1,1);
     // bottom glass menu card
-    roundedPanel(W/2-360,H-272,720,254,24,0.03f,0.06f,0.1f,0.50f);
+    roundedPanel(W/2-380,H-316,760,298,24,0.03f,0.06f,0.1f,0.50f);
     float pulse=0.75f+0.25f*sinf(g_time*4);
-    drawTextCShadow(W/2,H-252,44,"ENTER  -  START RACE",0.45f*pulse+0.3f,1,0.62f);
+    drawTextCShadow(W/2,H-296,44,"ENTER  -  START RACE",0.45f*pulse+0.3f,1,0.62f);
+    snprintf(buf,sizeof buf,"M  -  MODE:  <  %s  >%s",modeName(),g_mode==1?"  (SOJA RASTA)":"  (WINDING)");
+    drawTextCShadow(W/2,H-246,32,buf,0.55f,1,0.75f);
     snprintf(buf,sizeof buf,"D  -  DIFFICULTY:  %s",g_diff==0?"EASY":g_diff==1?"NORMAL":"HARD");
-    drawTextCShadow(W/2,H-202,31,buf,1,0.9f,0.45f);
-    snprintf(buf,sizeof buf,"T  -  TRACK:  %s",g_trackId==0?"PORAG PARK":g_trackId==1?"BANANA BAY":"MOUNTAIN COAST");
-    drawTextCShadow(W/2,H-164,31,buf,1,1,1);
+    drawTextCShadow(W/2,H-206,30,buf,1,0.9f,0.45f);
+    if(g_mode==1)snprintf(buf,sizeof buf,"T  -  TRACK:  STRAIGHT HIGHWAY");
+    else snprintf(buf,sizeof buf,"T  -  TRACK:  %s",trackName(g_trackId));
+    drawTextCShadow(W/2,H-168,30,buf,1,1,1);
     drawTextC(W/2,H-120,23,"WASD / ARROWS DRIVE     SHIFT NITRO     SPACE DRIFT",0.88f,0.93f,1);
     drawTextC(W/2,H-92,23,"H HORN     C CAMERA     R RESET     P PAUSE     ESC QUIT",0.88f,0.93f,1);
     drawTextCShadow(W/2,H-56,24,"3 LAPS - BEAT TURBO TUKTU AND BANANA BABLU!",1,0.84f,0.5f);
-    drawText(W-150,H-34,17,"v1.2.0",1,1,1,0.75f);
+    drawText(W-150,H-34,17,"v1.3.0",1,1,1,0.75f);
   }else if(g_state==FINISH){
     Car&p=g_cars[0];
     roundedPanel(W/2-390,52,780,596,26,0.03f,0.06f,0.1f,0.68f);
     drawTextCShadow(W/2,88,58,"RACE FINISHED!",1,0.88f,0.24f);
-    snprintf(buf,sizeof buf,"YOU ARE %d%s!",p.position,posSuffix(p.position));
+    snprintf(buf,sizeof buf,"YOU ARE %d%s!   (%s MODE)",p.position,posSuffix(p.position),modeName());
     drawTextCShadow(W/2,158,46,buf,p.position==1?0.5f:1,p.position==1?1:0.85f,0.5f);
     // podium blocks for top 3
     std::vector<Car*> order;for(auto&c:g_cars)order.push_back(&c);
@@ -1743,7 +1787,7 @@ static void renderFrame(){
   float lx,ly,lz,fov=62;
   if(g_state==MENU){
     // stage the hypercar at a scenic Mountain Coast spot, rear view like reference
-    trackPoint(215,0,p.x,p.y,p.z,p.heading);
+    trackPoint(g_trackId==3?120:215,0,p.x,p.y,p.z,p.heading);
     fx=sinf(p.heading);fz=cosf(p.heading);
     float rx=fz,rz=-fx;
     float sway=sinf(g_time*0.35f)*1.2f;
@@ -1804,7 +1848,7 @@ static bool saveShot(const char* path){
 }
 static int runTest(){
   srand(12345);
-  g_diff=0;g_trackId=0;resetRace();
+  g_mode=0;g_diff=0;g_trackId=0;resetRace();
   printf("track_len=%.0f samples=%zu cars=%zu items=%zu chickens=%zu\n",g_trackLen,g_track.size(),g_cars.size(),g_items.size(),g_chickens.size());
   Input none;
   for(int i=0;i<300&&g_state==COUNTDOWN;i++){g_time+=1/30.0f;updateRace(1/30.0f,none,true);}
@@ -1853,7 +1897,20 @@ static int runTest(){
   for(int i=0;i<1800;i++){g_time+=1/30.0f;updateRace(1/30.0f,none,true);}
   bool mountainOk=g_cars[1].progress>progM+400;
   printf("mountain_coast_ai_progress=%d (%.0f->%.0f) track_len=%.0f\n",mountainOk?1:0,progM,g_cars[1].progress,g_trackLen);
-  bool all=ok&&nitroOk&&colOk&&skidOk&&finishOk&&posOk&&track2Ok&&mountainOk;
+  // SIMPLE mode: straight highway, fewer hazards, slower AI, full race finish
+  g_mode=1;g_trackId=3;g_diff=0;resetRace();
+  bool simpleSetup=g_trackLen>1200&&g_items.size()<=3&&g_chickens.size()<=2&&ROAD_HALF>9;
+  float simpleAiTop=diffAiTop();
+  for(int i=0;i<300&&g_state==COUNTDOWN;i++){g_time+=1/30.0f;updateRace(1/30.0f,none,true);}
+  float simS=0;while(g_state==RACE&&simS<720){g_time+=1/30.0f;updateRace(1/30.0f,none,true);simS+=1/30.0f;}
+  bool simpleOk=simpleSetup&&g_state==FINISH&&g_cars[0].finished;
+  printf("simple_mode=%d track_len=%.0f items=%zu chickens=%zu road_half=%.1f ai_top=%.1f finish=%d sim_time=%.1f player_pos=%d\n",
+         simpleOk?1:0,g_trackLen,g_items.size(),g_chickens.size(),ROAD_HALF,simpleAiTop,(g_state==FINISH&&g_cars[0].finished)?1:0,simS,g_cars[0].position);
+  // HARD mode back to mountain, hazards restored, AI faster than simple
+  g_mode=0;g_trackId=2;resetRace();
+  bool hardOk=g_items.size()==14&&g_chickens.size()==5&&diffAiTop()>simpleAiTop&&ROAD_HALF<8;
+  printf("hard_mode=%d items=%zu chickens=%zu ai_top=%.1f\n",hardOk?1:0,g_items.size(),g_chickens.size(),diffAiTop());
+  bool all=ok&&nitroOk&&colOk&&skidOk&&finishOk&&posOk&&track2Ok&&mountainOk&&simpleOk&&hardOk;
   printf(all?"ALL TESTS PASS\n":"TESTS FAILED\n");
   return all?0:1;
 }
@@ -1863,7 +1920,7 @@ int main(int argc,char** argv){
   for(int i=1;i<argc;i++){
     if(!strcmp(argv[i],"--test"))test=true;
     else if(!strcmp(argv[i],"--shot")&&i+2<argc){shotMode=argv[++i];shotPath=argv[++i];}
-    else if(!strcmp(argv[i],"--help")){printf("Porag Car Race 1.2.0\nUsage: porag-car-race [--test] [--shot menu|closeup|rear|start|race|finish file.ppm]\nControls: WASD/arrows drive, Shift nitro, Space drift, H horn, C camera, R reset, P pause, Esc quit\n");return 0;}
+    else if(!strcmp(argv[i],"--help")){printf("Porag Car Race 1.3.0\nUsage: porag-car-race [--test] [--shot menu|menusimple|simple|closeup|rear|start|race|finish file.ppm]\nMenu: M mode HARD/SIMPLE (simple = straight road), D difficulty, T track, Enter start\nControls: WASD/arrows drive, Shift nitro, Space drift, H horn, C camera, R reset, P pause, Esc quit\n");return 0;}
   }
   if(test)return runTest();
   if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){fprintf(stderr,"SDL init failed: %s\n",SDL_GetError());return 1;}
@@ -1884,10 +1941,12 @@ int main(int argc,char** argv){
   buildFontTexture();
   buildTextures();
   initAudio();
+  loadMode();
   resetRace();g_state=MENU;
   if(!shotMode.empty()){
     srand(777);
-    if(shotMode=="menu"){g_time=2.6f;renderFrame();}
+    if(shotMode=="menusimple"){g_mode=1;g_trackId=3;resetRace();g_state=MENU;g_time=2.6f;renderFrame();}
+    else if(shotMode=="menu"){g_time=2.6f;renderFrame();}
     else if(shotMode=="closeup"){
       g_state=MENU;g_time=1.2f;
       // staged 3/4 front closeup of player car on grid
@@ -1918,11 +1977,12 @@ int main(int argc,char** argv){
       drawScene();
     }
     else{
+      if(shotMode=="simple"){g_mode=1;g_trackId=3;}
       resetRace();
       Input none;
       for(int i=0;i<300&&g_state==COUNTDOWN;i++){g_time+=1/30.0f;updateRace(1/30.0f,none,true);}
       if(shotMode=="top")g_camMode=2;
-      int frames=shotMode=="start"?30:(shotMode=="rear"?1050:((shotMode=="race"||shotMode=="top")?1500:100000));
+      int frames=shotMode=="start"?30:(shotMode=="rear"?1050:((shotMode=="race"||shotMode=="top"||shotMode=="simple")?1500:100000));
       for(int i=0;i<frames&&g_state==RACE;i++){g_time+=1/30.0f;updateRace(1/30.0f,none,true);}
       if(shotMode=="race"){g_cars[0].nitro=80;banner("OVERTAKE! NOW 3RD!",2);}
       for(int i=0;i<90;i++)renderFrame();
@@ -1945,7 +2005,12 @@ int main(int argc,char** argv){
         if(g_state==MENU){
           if(k==SDLK_RETURN||k==SDLK_KP_ENTER)resetRace();
           if(k==SDLK_d)g_diff=(g_diff+1)%3;
-          if(k==SDLK_t){g_trackId=(g_trackId+1)%3;resetRace();g_state=MENU;}
+          if(k==SDLK_m||k==SDLK_LEFT||k==SDLK_RIGHT){
+            g_mode=1-g_mode;
+            g_trackId=(g_mode==1)?3:2;
+            saveMode();resetRace();g_state=MENU;
+          }
+          if(k==SDLK_t&&g_mode==0){g_trackId=(g_trackId+1)%3;saveMode();resetRace();g_state=MENU;}
         }else if(g_state==FINISH){
           if(k==SDLK_RETURN||k==SDLK_KP_ENTER)resetRace();
           if(k==SDLK_q)g_state=MENU;
